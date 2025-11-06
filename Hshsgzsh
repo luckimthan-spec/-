@@ -1,0 +1,135 @@
+-- GUESTS HUB 888 V7 – GC WORKSPACE BYPASS | FORSAKEN 2025
+-- DÙNG getgc() ĐỂ TÌM TẤT CẢ OBJECTS TRONG WORKSPACE KHÔNG CẦN PATH!
+
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local player = game.Players.LocalPlayer
+local connections = {}
+local states = {}
+
+-- [TÌM WORKSPACE QUA getgc() – SIÊU MỚI]
+local workspaceRef = nil
+local generators = {}
+local killers = {}
+local exits = {}
+
+local function scanGCForWorkspace()
+    for _, v in getgc(true) do
+        if typeof(v) == "table" then
+            -- Tìm table có key "Workspace" hoặc tham chiếu
+            for k, val in pairs(v) do
+                if val == workspace then
+                    workspaceRef = v
+                    print("FOUND WORKSPACE VIA GC TABLE:", k)
+                    return v
+                end
+            end
+        elseif typeof(v) == "function" then
+            -- Tìm function có upvalue là Workspace
+            for i = 1, math.huge do
+                local name, val = debug.getupvalue(v, i)
+                if not name then break end
+                if val == workspace then
+                    workspaceRef = {func = v, upvalueIndex = i}
+                    print("FOUND WORKSPACE VIA UPVALUE:", name)
+                    return v
+                end
+            end
+        end
+    end
+end
+
+-- [TÌM OBJECTS QUA GC – KHÔNG CẦN PATH]
+local function scanGCForGameObjects()
+    generators = {}
+    killers = {}
+    exits = {}
+
+    for _, v in getgc(true) do
+        if typeof(v) == "table" then
+            -- Tìm generators
+            if rawget(v, "Generator") or rawget(v, "CurrentGenerator") then
+                local gen = rawget(v, "Generator") or rawget(v, "CurrentGenerator")
+                if gen and gen:IsA("Model") and gen:FindFirstChild("ProximityPrompt") then
+                    table.insert(generators, gen)
+                end
+            end
+
+            -- Tìm killers
+            if rawget(v, "Killer") or rawget(v, "Target") then
+                local killer = rawget(v, "Killer") or rawget(v, "Target")
+                if killer and killer:IsA("Model") and killer:FindFirstChild("HumanoidRootPart") then
+                    table.insert(killers, killer)
+                end
+            end
+
+            -- Tìm exits
+            if rawget(v, "ExitGate") or rawget(v, "Door") then
+                local door = rawget(v, "ExitGate") or rawget(v, "Door")
+                if door and door:FindFirstChild("ProximityPrompt") then
+                    table.insert(exits, door)
+                end
+            end
+        end
+    end
+
+    print("GC SCAN: Found", #generators, "gens,", #killers, "killers,", #exits, "exits")
+end
+
+-- [AUTO GEN DỰA TRÊN GC]
+addBtn("GC Auto Gen", function()
+    connections["GCAutoGen"] = RunService.Heartbeat:Connect(function()
+        pcall(function()
+            local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+            if not root then return end
+
+            scanGCForGameObjects()  -- Tự động cập nhật mỗi frame
+
+            for _, gen in generators do
+                if gen.PrimaryPart and gen.ProximityPrompt.Enabled then
+                    local dist = (root.Position - gen.PrimaryPart.Position).Magnitude
+                    if dist < 25 then
+                        task.spawn(function()
+                            fireproximityprompt(gen.ProximityPrompt)
+                            -- Instant complete via GC table
+                            for _, v in getgc(true) do
+                                if typeof(v) == "table" and rawget(v, "Progress") and (rawget(v, "Generator") == gen or rawget(v, "CurrentGen") == gen) then
+                                    v.Progress = 100
+                                    break
+                                end
+                            end
+                        end)
+                    end
+                end
+            end
+        end)
+    end)
+end, function()
+    if connections["GCAutoGen"] then connections["GCAutoGen"]:Disconnect() end
+end)
+
+-- [GC KILLER ESP]
+addBtn("GC Killer ESP", function()
+    connections["GCKillerESP"] = RunService.Heartbeat:Connect(function()
+        scanGCForGameObjects()
+        for _, killer in killers do
+            local hl = killer:FindFirstChild("GCHL") or Instance.new("Highlight", killer)
+            hl.Name = "GCHL"
+            hl.FillColor = Color3.fromRGB(255, 0, 0)
+            hl.OutlineColor = Color3.fromRGB(255, 255, 0)
+            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        end
+    end)
+end, function()
+    if connections["GCKillerESP"] then connections["GCKillerESP"]:Disconnect() end
+    for _, obj in workspace:GetDescendants() do
+        if obj.Name == "GCHL" then obj:Destroy() end
+    end
+end)
+
+-- [CHẠY SCAN BAN ĐẦU]
+task.spawn(function()
+    task.wait(3)
+    scanGCForWorkspace()
+    scanGCForGameObjects()
+end)
